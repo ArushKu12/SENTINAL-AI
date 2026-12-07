@@ -1,0 +1,42 @@
+# Write permissions for SENTINEL's Kubernetes executor, scoped to ONE namespace.
+# Apply only in namespaces you want SENTINEL to act in, alongside the
+# cluster-wide read-only role in sentinel-readonly-rbac.yaml.
+#
+# Each verb maps to exactly one catalog action:
+#   restart_workload  -> patch deployments (restartedAt annotation)
+#   scale_workload    -> patch deployments/scale
+#   rollback_workload -> list replicasets + patch deployments
+#   delete_pod        -> delete pods
+# Remove rules for actions you keep out of REMEDIATION_ALLOWED_ACTIONS.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sentinel-remediator
+  namespace: my-app            # <- change me
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    verbs: ["get", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sentinel-remediator
+  namespace: my-app            # <- change me
+subjects:
+  - kind: ServiceAccount
+    name: sentinel-agent-runtime
+    namespace: sentinel
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: sentinel-remediator

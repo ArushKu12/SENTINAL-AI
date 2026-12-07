@@ -1,0 +1,104 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
+
+@theme {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, monospace;
+  --color-ink: #0a0c0c;
+  --color-panel: #101414;
+  --color-panel-2: #151a1a;
+  --color-line: #222a29;
+  --color-line-strong: #2e3837;
+  --color-mute: #8a9594;
+  --color-soft: #c4cccb;
+  --color-brand: #34d399;
+  --color-brand-dim: #10b98126;
+  --color-on-accent: #0a0c0c;
+}
+
+/*
+ * Light theme. The dark theme above is the default; <html class="light">
+ * swaps the surface and text colors. "text-white" is the main text color in
+ * this app, so in light mode it becomes near-black. The pale accent text
+ * colors (made for a dark background) get darker shades so they stay readable.
+ */
+html.light {
+  color-scheme: light;
+  --color-ink: #f4f6f6;
+  --color-panel: #ffffff;
+  --color-panel-2: #eef2f1;
+  --color-line: #dfe5e4;
+  --color-line-strong: #c9d2d1;
+  --color-mute: #5e6a69;
+  --color-soft: #27302f;
+  --color-white: #0b1211;
+  --color-brand: #10b981;
+  --color-emerald-300: #047857;
+  --color-emerald-400: #059669;
+  --color-amber-200: #92400e;
+  --color-amber-300: #b45309;
+  --color-rose-200: #9f1239;
+  --color-rose-300: #be123c;
+  --color-sky-300: #0369a1;
+  --color-violet-200: #5b21b6;
+  --color-violet-300: #6d28d9;
+  --color-zinc-400: #52525b;
+}
+html.dark {
+  color-scheme: dark;
+}
+html.light body {
+  background-image:
+    radial-gradient(900px 500px at 85% -10%, rgba(16, 185, 129, 0.08), transparent 60%),
+    radial-gradient(700px 400px at -10% 110%, rgba(14, 165, 233, 0.06), transparent 60%);
+}
+html.light .text-brand {
+  color: #047857;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-ink text-soft font-sans antialiased;
+  font-feature-settings: 'cv11', 'ss01', 'ss03';
+  background-image:
+    radial-gradient(900px 500px at 85% -10%, rgba(52, 211, 153, 0.07), transparent 60%),
+    radial-gradient(700px 400px at -10% 110%, rgba(56, 189, 248, 0.05), transparent 60%);
+  background-attachment: fixed;
+}
+
+::selection {
+  background: rgba(52, 211, 153, 0.3);
+}
+
+.scroll-thin::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.scroll-thin::-webkit-scrollbar-thumb {
+  background: var(--color-line-strong);
+  border-radius: 8px;
+}
+
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.45); }
+  100% { box-shadow: 0 0 0 10px rgba(52, 211, 153, 0); }
+}
+.live-dot {
+  animation: pulse-ring 1.6s ease-out infinite;
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.shimmer {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.06), transparent);
+  background-size: 200% 100%;
+  animation: shimmer 1.8s linear infinite;
+}

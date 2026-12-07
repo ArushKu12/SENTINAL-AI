@@ -1,0 +1,112 @@
+# SENTINEL quickstart: the full platform plus a breakable demo service.
+#
+#   docker compose -f deploy/docker-compose.yml up -d --build
+#   open http://localhost:8080            (dashboard)
+#   curl -X POST localhost:8081/chaos/pool-exhaustion   (break payments-api)
+#
+# The LLM runs in Ollama on your host by default (fast on Apple Silicon).
+# No Ollama on the host? Add `--profile ollama` and set OLLAMA_BASE_URL=http://ollama:11434.
+
+name: sentinel
+
+x-runtime-env: &runtime-env
+  OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+  OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: sentinel
+      POSTGRES_PASSWORD: sentinel
+      POSTGRES_DB: sentinel
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sentinel"]
+      interval: 5s
+      retries: 10
+
+  control-plane:
+    build: ../apps/control-plane
+    depends_on:
+      postgres: { condition: service_healthy }
+      agent-runtime: { condition: service_started }
+    environment:
+      DATABASE_URL: postgresql://sentinel:sentinel@postgres:5432/sentinel
+      DIRECT_URL: postgresql://sentinel:sentinel@postgres:5432/sentinel
+      DATABASE_DRIVER: pg
+      AGENT_RUNTIME_URL: http://agent-runtime:8001
+      AUTONOMY_MODE: ${AUTONOMY_MODE:-SUPERVISED}
+      DEMO_MODE: ${DEMO_MODE:-true}
+      SENTINEL_API_TOKEN: ${SENTINEL_API_TOKEN:-}
+      VERIFICATION_DELAY_MS: "45000"
+      VERIFICATION_INTERVAL_MS: "20000"
+    ports: ["3000:3000"]
+    restart: unless-stopped
+
+  agent-runtime:
+    build: ../apps/agent-runtime
+    environment:
+      <<: *runtime-env
+      INTEGRATIONS_MODE: live
+      PROMETHEUS_URL: http://prometheus:9090
+      PROMETHEUS_RATE_WINDOW: 1m
+      PROMETHEUS_BASELINE_OFFSET_MINUTES: "15"
+      DOCKER_ENABLED: "true"
+      # The runtime never touches the Docker socket directly: it goes through
+      # a proxy that only allows reading containers/events and restarting.
+      DOCKER_HOST: tcp://docker-proxy:2375
+      REMEDIATION_ENABLED: ${REMEDIATION_ENABLED:-true}
+      REMEDIATION_ALLOWED_ACTIONS: '["restart_workload"]'
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on: [docker-proxy, prometheus]
+    ports: ["8001:8001"]
+    restart: unless-stopped
+
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    environment:
+      CONTAINERS: 1
+      EVENTS: 1
+      POST: 1
+      ALLOW_RESTARTS: 1
+    volumes: [/var/run/docker.sock:/var/run/docker.sock:ro]
+
+  dashboard:
+    build: ../apps/dashboard
+    depends_on: [control-plane]
+    ports: ["8080:80"]
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports: ["9090:9090"]
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    volumes: [./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro]
+    ports: ["9093:9093"]
+
+  # --- demo workload ---------------------------------------------------------
+  payments-api:
+    build: ../examples/demo-app
+    ports: ["8081:8080"]
+    restart: unless-stopped
+
+  loadgen:
+    image: curlimages/curl:8.15.0
+    depends_on: [payments-api]
+    entrypoint: ["sh", "-c", "while true; do curl -s -o /dev/null -X POST http://payments-api:8080/api/pay; sleep 0.1; done"]
+
+  # --- optional: LLM in a container ------------------------------------------
+  ollama:
+    image: ollama/ollama:latest
+    profiles: [ollama]
+    volumes: [ollama:/root/.ollama]
+    ports: ["11434:11434"]
+
+volumes:
+  pgdata:
+  ollama:

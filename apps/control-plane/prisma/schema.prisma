@@ -1,0 +1,262 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Severity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum IncidentStatus {
+  OPEN
+  INVESTIGATING
+  REMEDIATING
+  VERIFYING
+  RESOLVED
+  FAILED
+}
+
+enum AlertStatus {
+  FIRING
+  RESOLVED
+}
+
+enum InvestigationStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum InvestigationTrigger {
+  AUTO
+  MANUAL
+}
+
+enum ActionStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  EXECUTING
+  SUCCEEDED
+  FAILED
+}
+
+enum PolicyDecision {
+  AUTO_APPROVE
+  REQUIRE_APPROVAL
+  DENY
+}
+
+enum VerificationStatus {
+  PENDING
+  RUNNING
+  RECOVERED
+  NOT_RECOVERED
+  INCONCLUSIVE
+  FAILED
+}
+
+model Incident {
+  id             String          @id @default(uuid())
+  incidentKey    String          @unique
+  title          String
+  description    String?
+  service        String
+  severity       Severity
+  status         IncidentStatus  @default(OPEN)
+  environment    String
+  groupingKey    String 
+  startedAt      DateTime        @default(now())
+  resolvedAt     DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  alerts         Alert[]
+  incidentEvents IncidentEvent[]
+  investigations Investigation[]
+  actions        RemediationAction[]
+  verifications  Verification[]
+
+  @@index([groupingKey, status])
+}
+
+model Alert {
+  id             String      @id @default(uuid())
+  fingerprint    String
+  dedupKey       String      @unique
+  source         String
+  alertName      String
+  status         AlertStatus @default(FIRING)
+  payload        Json
+  startsAt       DateTime
+  endsAt         DateTime?
+  receivedAt     DateTime    @default(now())
+  lastReceivedAt DateTime    @default(now())
+  receivedCount  Int         @default(1)
+  incidentId     String
+
+  incident Incident @relation(fields: [incidentId], references: [id])
+
+  @@index([fingerprint])
+  @@index([incidentId])
+}
+
+model IncidentEvent {
+  id         String   @id @default(uuid())
+  eventType  String
+  message    String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+  incidentId String
+  incident   Incident @relation(fields: [incidentId], references: [id])
+}
+
+// One AI investigation run for an incident. The table doubles as the durable
+// job queue: QUEUED/RUNNING rows are recovered on startup after a crash.
+model Investigation {
+  id          String               @id @default(uuid())
+  incidentId  String
+  status      InvestigationStatus  @default(QUEUED)
+  trigger     InvestigationTrigger
+  attempts    Int                  @default(0)
+
+  // Denormalized headline fields so lists don't need to parse the JSON report.
+  rcaStatus   String?
+  rootCause   String?
+  category    String?
+  confidence  Float?
+
+  report      Json?
+  evidence    Json?
+  validation  Json?
+  stats       Json?
+  error       String?
+
+  queuedAt    DateTime             @default(now())
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  incident Incident @relation(fields: [incidentId], references: [id])
+  actions  RemediationAction[]
+
+  @@index([incidentId, createdAt])
+  @@index([status])
+}
+
+// One proposed infrastructure change. Created from an investigation's
+// proposed_remediations; its status is the approval + execution state machine.
+model RemediationAction {
+  id              String         @id @default(uuid())
+  incidentId      String
+  investigationId String?
+  actionType      String
+  targetService   String
+  targetNamespace String
+  params          Json?
+  rationale       String
+  expectedEffect  String?
+  risk            String
+  confidence      Float?
+  supportingEvidence String[]
+
+  status          ActionStatus
+  policyDecision  PolicyDecision
+  policyRuleId    String?
+  policyReason    String
+
+  decidedBy       String?
+  decidedAt       DateTime?
+  decisionNote    String?
+
+  attempts        Int            @default(0)
+  result          Json?
+  error           String?
+  startedAt       DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  incident      Incident       @relation(fields: [incidentId], references: [id])
+  investigation Investigation? @relation(fields: [investigationId], references: [id])
+  verifications Verification[]
+
+  @@index([incidentId, createdAt])
+  @@index([status])
+}
+
+// A recovery check after an action. Deterministic: re-reads metrics and pods.
+model Verification {
+  id          String             @id @default(uuid())
+  incidentId  String
+  actionId    String?
+  status      VerificationStatus @default(PENDING)
+  attempt     Int                @default(1)
+  dueAt       DateTime           @default(now())
+  summary     String?
+  evidence    Json?
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime           @default(now())
+
+  incident Incident           @relation(fields: [incidentId], references: [id])
+  action   RemediationAction? @relation(fields: [actionId], references: [id])
+
+  @@index([incidentId, createdAt])
+  @@index([status, dueAt])
+}
+
+// Ordered rules; the first enabled rule that matches an action decides it.
+model PolicyRule {
+  id            String         @id @default(uuid())
+  name          String
+  description   String?
+  priority      Int            @default(100)
+  enabled       Boolean        @default(true)
+  actionTypes   String[]       // empty = any action
+  environments  String[]       // empty = any environment
+  severities    String[]       // empty = any severity
+  maxRisk       String?        // low | medium | high; null = any
+  minConfidence Float?
+  decision      PolicyDecision
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@index([enabled, priority])
+}
+
+// Runtime-editable settings (e.g. autonomy mode), so the UI can change them.
+model Setting {
+  key       String   @id
+  value     Json
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+}
+
+// Append-only record of every decision and side effect, by whom.
+model AuditLog {
+  id         String   @id @default(uuid())
+  actor      String
+  action     String
+  entityType String
+  entityId   String?
+  incidentId String?
+  details    Json?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([incidentId, createdAt])
+}

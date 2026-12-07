@@ -1,0 +1,16 @@
+route:
+  receiver: sentinel
+  group_by: ["alertname", "service", "namespace"]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 1h
+
+receivers:
+  - name: sentinel
+    webhook_configs:
+      - url: http://control-plane:3000/api/v1/alerts/webhook
+        send_resolved: true
+        # If SENTINEL_API_TOKEN is set on the control plane:
+        # http_config:
+        #   authorization:
+        #     credentials: <same token>

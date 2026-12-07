@@ -1,0 +1,25 @@
+groups:
+  - name: sentinel-demo
+    rules:
+      - alert: HighErrorRate
+        expr: |
+          sum by (service, namespace) (rate(http_requests_total{status=~"5.."}[1m]))
+            / clamp_min(sum by (service, namespace) (rate(http_requests_total[1m])), 1e-9) > 0.05
+        for: 30s
+        labels:
+          severity: critical
+          environment: demo
+        annotations:
+          summary: "{{ $labels.service }} 5xx error rate above 5%"
+          description: "{{ $labels.service }} is failing {{ $value | humanizePercentage }} of requests."
+
+      - alert: HighLatencyP95
+        expr: |
+          histogram_quantile(0.95, sum by (le, service, namespace) (rate(http_request_duration_seconds_bucket[1m]))) > 1
+        for: 1m
+        labels:
+          severity: warning
+          environment: demo
+        annotations:
+          summary: "{{ $labels.service }} p95 latency above 1s"
+          description: "p95 latency is {{ $value | humanizeDuration }}."
